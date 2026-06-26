@@ -1,0 +1,179 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Customer {
+  id                  String               @id @default(uuid()) @db.Uuid
+  email               String               @unique
+  passwordHash        String               @map("password_hash")
+  passwordSalt        String               @map("password_salt")
+  name                String
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  failedLoginAttempts Int                  @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?            @map("locked_until")
+  addresses           Address[]
+  carts               Cart[]
+  orders              Order[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("customers")
+}
+
+model Address {
+  id            String   @id @default(uuid()) @db.Uuid
+  customerId    String   @map("customer_id") @db.Uuid
+  recipientName String   @map("recipient_name")
+  streetAddress String   @map("street_address")
+  city          String
+  stateProvince String   @map("state_province")
+  postalCode    String   @map("postal_code")
+  country       String
+  isDefault     Boolean  @default(false) @map("is_default")
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("addresses")
+}
+
+model Book {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  title              String
+  author             String
+  isbn               String                   @unique
+  publisher          String?
+  publicationDate    DateTime?                @map("publication_date") @db.Date
+  pageCount          Int?                     @map("page_count")
+  genre              String?
+  description        String?                  @db.Text
+  coverImageUrl      String?                  @map("cover_image_url")
+  price              Decimal                  @db.Decimal(10, 2)
+  stockQuantity      Int                      @default(0) @map("stock_quantity")
+  availabilityStatus String                   @default("In Stock") @map("availability_status")
+  searchVector       Unsupported("tsvector")? @map("search_vector")
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @updatedAt @map("updated_at")
+  categories         BookCategory[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+
+  @@index([searchVector], type: Gin)
+  @@map("books")
+}
+
+model Category {
+  id    String         @id @default(uuid()) @db.Uuid
+  name  String         @unique
+  slug  String         @unique
+  books BookCategory[]
+
+  @@map("categories")
+}
+
+model BookCategory {
+  bookId     String   @map("book_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([bookId, categoryId])
+  @@map("book_categories")
+}
+
+model Cart {
+  id           String     @id @default(uuid()) @db.Uuid
+  customerId   String?    @map("customer_id") @db.Uuid
+  sessionId    String?    @map("session_id")
+  lastModified DateTime   @default(now()) @map("last_modified")
+  expiresAt    DateTime?  @map("expires_at")
+  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items        CartItem[]
+
+  @@index([customerId])
+  @@index([sessionId])
+  @@map("carts")
+}
+
+model CartItem {
+  id       String @id @default(uuid()) @db.Uuid
+  cartId   String @map("cart_id") @db.Uuid
+  bookId   String @map("book_id") @db.Uuid
+  quantity Int    @default(1)
+  cart     Cart   @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  book     Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, bookId])
+  @@map("cart_items")
+}
+
+model Order {
+  id                     String           @id @default(uuid()) @db.Uuid
+  customerId             String           @map("customer_id") @db.Uuid
+  orderNumber            String           @unique @map("order_number")
+  status                 String           @default("processing")
+  subtotal               Decimal          @db.Decimal(10, 2)
+  shippingCost           Decimal          @db.Decimal(10, 2)
+  total                  Decimal          @db.Decimal(10, 2)
+  shippingOption         String?          @map("shipping_option")
+  trackingNumber         String?          @map("tracking_number")
+  carrierName            String?          @map("carrier_name")
+  estimatedDeliveryStart DateTime?        @map("estimated_delivery_start") @db.Date
+  estimatedDeliveryEnd   DateTime?        @map("estimated_delivery_end") @db.Date
+  paymentIntentId        String?          @map("payment_intent_id")
+  createdAt              DateTime         @default(now()) @map("created_at")
+  updatedAt              DateTime         @updatedAt @map("updated_at")
+  customer               Customer         @relation(fields: [customerId], references: [id])
+  items                  OrderItem[]
+  shippingAddress        ShippingAddress?
+
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id       String  @id @default(uuid()) @db.Uuid
+  orderId  String  @map("order_id") @db.Uuid
+  bookId   String  @map("book_id") @db.Uuid
+  title    String
+  author   String
+  price    Decimal @db.Decimal(10, 2)
+  quantity Int
+  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  book     Book    @relation(fields: [bookId], references: [id])
+
+  @@map("order_items")
+}
+
+model ShippingAddress {
+  id            String @id @default(uuid()) @db.Uuid
+  orderId       String @unique @map("order_id") @db.Uuid
+  recipientName String @map("recipient_name")
+  streetAddress String @map("street_address")
+  city          String
+  stateProvince String @map("state_province")
+  postalCode    String @map("postal_code")
+  country       String
+  order         Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("shipping_addresses")
+}
+
+model PasswordResetToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  used       Boolean  @default(false)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
